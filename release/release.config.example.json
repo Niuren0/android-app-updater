@@ -1,0 +1,10 @@
+{
+  "name": "My App",
+  "folder": "my-app",
+  "description": "Short description shown in the update manifest",
+  "supabaseHost": "your-project.supabase.co",
+  "apkBaseName": "MyApp",
+  "moduleDir": "app",
+  "expectedCertSha256": "<SHA-256 of the release signing certificate, lowercase, no colons>",
+  "categories": ["mobil"]
+}
