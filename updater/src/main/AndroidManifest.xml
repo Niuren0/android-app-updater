@@ -5,7 +5,7 @@
 
     <application>
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="com.softepen.updater.UpdaterFileProvider"
             android:authorities="${applicationId}.updater.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
