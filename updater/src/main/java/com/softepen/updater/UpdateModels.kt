@@ -18,6 +18,8 @@ enum class DownloadStatus { IDLE, DOWNLOADING, VERIFYING, VERIFIED, FAILED }
 
 enum class ErrorKind { CHECK_FAILED, DOWNLOAD_FAILED, HASH_MISMATCH }
 
+enum class CheckOutcome { UP_TO_DATE, UPDATE_AVAILABLE, FAILED }
+
 data class UpdateState(
     val isChecking: Boolean = false,
     val manifest: UpdateManifest? = null,
@@ -25,5 +27,8 @@ data class UpdateState(
     val downloadStatus: DownloadStatus = DownloadStatus.IDLE,
     val downloadProgress: Float = 0f,
     val downloadedFile: File? = null,
-    val errorKind: ErrorKind? = null
+    val errorKind: ErrorKind? = null,
+    /** Incremented after every finished check, so UI can react to each check even when the outcome repeats. */
+    val checkRound: Int = 0,
+    val lastCheck: CheckOutcome? = null
 )

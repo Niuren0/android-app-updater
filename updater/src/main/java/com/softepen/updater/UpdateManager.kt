@@ -46,11 +46,14 @@ class UpdateManager(
             val result = withContext(Dispatchers.IO) { runCatching { fetchManifest(config.manifestUrl) } }
             result.fold(
                 onSuccess = { manifest ->
+                    val available = manifest.versionCode > config.currentVersionCode
                     _state.update {
                         it.copy(
                             isChecking = false,
                             manifest = manifest,
-                            updateAvailable = manifest.versionCode > config.currentVersionCode
+                            updateAvailable = available,
+                            checkRound = it.checkRound + 1,
+                            lastCheck = if (available) CheckOutcome.UPDATE_AVAILABLE else CheckOutcome.UP_TO_DATE
                         )
                     }
                 },
@@ -60,7 +63,9 @@ class UpdateManager(
                             isChecking = false,
                             manifest = null,
                             updateAvailable = false,
-                            errorKind = ErrorKind.CHECK_FAILED
+                            errorKind = ErrorKind.CHECK_FAILED,
+                            checkRound = it.checkRound + 1,
+                            lastCheck = CheckOutcome.FAILED
                         )
                     }
                 }
