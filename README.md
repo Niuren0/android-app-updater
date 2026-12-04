@@ -1,13 +1,24 @@
 # android-app-updater
 
 In-app updater for personal Android apps. Checks a JSON manifest, downloads the APK,
-verifies its SHA-256 and starts the system installer. Also contains `release/release.js`,
+verifies its SHA-256, package name and signing certificate, and starts the system installer. Also contains `release/release.js`,
 which publishes a signed APK and its manifest to Supabase Storage.
 
 ## Modules
 
 - `updater/`: Android library (`com.softepen.updater`). No Hilt, no BuildConfig dependency.
 - `release/`: publish script. Run from the app's project root.
+
+## Tests
+
+Open the repository root as its own project (Android SDK 37 required; set `ANDROID_HOME` or `local.properties`):
+
+```
+.\gradlew :updater:testDebugUnitTest
+```
+
+The tests cover manifest parsing, hash and signer checks, and state rules. Download and install
+behaviour depends on `DownloadManager` and the system installer, so verify it on a device.
 
 ## Manifest format
 
@@ -24,7 +35,7 @@ which publishes a signed APK and its manifest to Supabase Storage.
 }
 ```
 
-`sha256` is required. Without it the update is rejected.
+`sha256` is required. Without it the update is rejected. If `appId` is present it must match the installed app.
 
 ## Add to an app
 
@@ -63,7 +74,7 @@ From the app's project root, with `release.config.json` in place (see `release/r
 
 ```
 $env:SUPABASE_SERVICE_ROLE_KEY = "..."
-node ..\android-app-updater\release\release.js <category>
+node android-app-updater\release\release.js <category>
 ```
 
 The script checks the remote `versionCode`, the APK's internal version, and the signing certificate

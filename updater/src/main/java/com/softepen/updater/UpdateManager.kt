@@ -20,10 +20,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.security.MessageDigest
 
 /**
- * Checks for a newer release, downloads its APK, verifies the SHA-256 and starts the installer.
+ * Checks for a newer release, downloads its APK, verifies its SHA-256, package name
+ * and signature, and starts the installer.
  * Hold one instance per screen/ViewModel and pass in a scope that lives as long as the UI.
  */
 class UpdateManager(
@@ -40,10 +40,25 @@ class UpdateManager(
 
     private var pollingJob: Job? = null
 
+    /** Ignored while a check or a download is in progress, or a verified APK is waiting to be installed. */
     fun checkForUpdate() {
+        if (_state.value.isChecking || hasActiveDownload()) return
+        _state.update { it.copy(isChecking = true, errorKind = it.errorKind.takeUnless { kind -> kind == ErrorKind.CHECK_FAILED }) }
         scope.launch {
-            _state.update { it.copy(isChecking = true, errorKind = null) }
-            val result = withContext(Dispatchers.IO) { runCatching { fetchManifest(config.manifestUrl) } }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    fetchManifest(config.manifestUrl).also {
+                        require(it.belongsTo(appContext.packageName)) {
+                            "Manifest belongs to ${it.appId}"
+                        }
+                    }
+                }
+            }
+            // A download may have started while the manifest was being fetched; do not overwrite it.
+            if (hasActiveDownload()) {
+                _state.update { it.copy(isChecking = false) }
+                return@launch
+            }
             result.fold(
                 onSuccess = { manifest ->
                     val available = manifest.versionCode > config.currentVersionCode
@@ -75,18 +90,25 @@ class UpdateManager(
 
     fun startDownload() {
         val manifest = _state.value.manifest ?: return
-        val file = apkFile(manifest.version)
-        if (file.exists()) file.delete()
+        if (hasActiveDownload()) return
 
-        val request = DownloadManager.Request(Uri.parse(manifest.apkUrl))
-            .setTitle(appContext.packageManager.getApplicationLabel(appContext.applicationInfo))
-            .setDescription(appContext.getString(R.string.updater_download_description))
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationUri(Uri.fromFile(file))
-            .setAllowedOverMetered(true)
-            .setAllowedOverRoaming(true)
+        // DownloadManager cannot write to internal storage, so there is no fallback directory.
+        val dir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            ?: return fail(ErrorKind.DOWNLOAD_FAILED)
+        val file = File(dir, apkFileName(manifest.version))
 
-        val downloadId = downloadManager.enqueue(request)
+        val downloadId = runCatching {
+            if (file.exists()) file.delete()
+            val request = DownloadManager.Request(Uri.parse(manifest.apkUrl))
+                .setTitle(appContext.packageManager.getApplicationLabel(appContext.applicationInfo))
+                .setDescription(appContext.getString(R.string.updater_download_description))
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationUri(Uri.fromFile(file))
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(true)
+            downloadManager.enqueue(request)
+        }.getOrElse { return fail(ErrorKind.DOWNLOAD_FAILED) }
+
         _state.update {
             it.copy(downloadStatus = DownloadStatus.DOWNLOADING, downloadProgress = 0f, errorKind = null)
         }
@@ -115,10 +137,16 @@ class UpdateManager(
         appContext.startActivity(installIntent)
     }
 
+    /** Closes the prompt. Not possible while downloading or verifying. */
     fun dismiss() {
-        val status = _state.value.downloadStatus
-        if (status == DownloadStatus.IDLE || status == DownloadStatus.FAILED) {
-            _state.update { it.copy(updateAvailable = false, downloadStatus = DownloadStatus.IDLE, errorKind = null) }
+        if (!_state.value.downloadStatus.dismissible) return
+        _state.update {
+            it.copy(
+                updateAvailable = false,
+                downloadStatus = DownloadStatus.IDLE,
+                downloadedFile = null,
+                errorKind = null
+            )
         }
     }
 
@@ -134,21 +162,18 @@ class UpdateManager(
                 when (info.status) {
                     DownloadManager.STATUS_SUCCESSFUL -> {
                         _state.update { it.copy(downloadStatus = DownloadStatus.VERIFYING, downloadProgress = 1f) }
-                        val valid = withContext(Dispatchers.IO) { verifySha256(file, expectedSha256) }
-                        if (valid) {
+                        val error = withContext(Dispatchers.IO) { verify(file, expectedSha256) }
+                        if (error == null) {
                             _state.update { it.copy(downloadStatus = DownloadStatus.VERIFIED, downloadedFile = file) }
                         } else {
                             file.delete()
-                            _state.update {
-                                it.copy(downloadStatus = DownloadStatus.FAILED, errorKind = ErrorKind.HASH_MISMATCH)
-                            }
+                            fail(error)
                         }
                         return@launch
                     }
                     DownloadManager.STATUS_FAILED -> {
-                        _state.update {
-                            it.copy(downloadStatus = DownloadStatus.FAILED, errorKind = ErrorKind.DOWNLOAD_FAILED)
-                        }
+                        file.delete()
+                        fail(ErrorKind.DOWNLOAD_FAILED)
                         return@launch
                     }
                     else -> _state.update { it.copy(downloadProgress = info.progress) }
@@ -156,6 +181,19 @@ class UpdateManager(
                 delay(400)
             }
         }
+    }
+
+    private fun hasActiveDownload(): Boolean = _state.value.downloadStatus.blocksNewWork
+
+    private fun fail(kind: ErrorKind) {
+        _state.update { it.copy(downloadStatus = DownloadStatus.FAILED, errorKind = kind) }
+    }
+
+    /** Returns null when the APK is safe to hand to the installer. */
+    private fun verify(file: File, expectedSha256: String?): ErrorKind? = when {
+        !runCatching { matchesSha256(file, expectedSha256) }.getOrDefault(false) -> ErrorKind.HASH_MISMATCH
+        !ApkVerifier.matchesInstalledApp(appContext, file) -> ErrorKind.SIGNATURE_MISMATCH
+        else -> null
     }
 
     private data class DownloadInfo(val status: Int, val progress: Float)
@@ -171,27 +209,5 @@ class UpdateManager(
             val progress = if (total > 0) done.toFloat() / total else 0f
             return DownloadInfo(status, progress)
         }
-    }
-
-    private fun apkFile(version: String): File {
-        val safeVersion = version.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val dir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: appContext.filesDir
-        return File(dir, "update-$safeVersion.apk")
-    }
-
-    /** A missing hash is treated as failure: the manifest must publish sha256 for updates to install. */
-    private fun verifySha256(file: File, expected: String?): Boolean {
-        if (expected.isNullOrBlank() || !file.exists()) return false
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                val read = input.read(buffer)
-                if (read == -1) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        val actual = digest.digest().joinToString("") { "%02x".format(it) }
-        return actual.equals(expected.trim(), ignoreCase = true)
     }
 }

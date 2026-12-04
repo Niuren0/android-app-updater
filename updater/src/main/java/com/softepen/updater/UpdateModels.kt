@@ -6,7 +6,8 @@ data class UpdateManifest(
     val version: String,
     val versionCode: Int,
     val apkUrl: String,
-    val sha256: String?
+    val sha256: String?,
+    val appId: String? = null
 )
 
 data class UpdateConfig(
@@ -16,7 +17,7 @@ data class UpdateConfig(
 
 enum class DownloadStatus { IDLE, DOWNLOADING, VERIFYING, VERIFIED, FAILED }
 
-enum class ErrorKind { CHECK_FAILED, DOWNLOAD_FAILED, HASH_MISMATCH }
+enum class ErrorKind { CHECK_FAILED, DOWNLOAD_FAILED, HASH_MISMATCH, SIGNATURE_MISMATCH }
 
 enum class CheckOutcome { UP_TO_DATE, UPDATE_AVAILABLE, FAILED }
 

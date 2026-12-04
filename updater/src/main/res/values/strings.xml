@@ -8,6 +8,7 @@
     <string name="updater_error_check">Güncelleme kontrol edilemedi.</string>
     <string name="updater_error_download">İndirme başarısız oldu.</string>
     <string name="updater_error_hash">APK SHA-256 doğrulaması başarısız, dosya silindi.</string>
+    <string name="updater_error_signature">APK imzası veya paket adı uyuşmuyor, dosya silindi.</string>
     <string name="updater_download_action">İndir ve kur</string>
     <string name="updater_install_action">Kur</string>
     <string name="updater_later_action">Sonra</string>

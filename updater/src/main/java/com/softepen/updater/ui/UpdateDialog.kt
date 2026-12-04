@@ -18,6 +18,7 @@ import com.softepen.updater.DownloadStatus
 import com.softepen.updater.ErrorKind
 import com.softepen.updater.R
 import com.softepen.updater.UpdateState
+import com.softepen.updater.dismissible
 
 /**
  * Shows the update prompt when [UpdateState.updateAvailable] is true.
@@ -35,7 +36,7 @@ fun UpdateDialog(
     if (!state.updateAvailable || manifest == null) return
 
     AlertDialog(
-        onDismissRequest = { if (state.downloadStatus == DownloadStatus.IDLE) onDismiss() },
+        onDismissRequest = onDismiss,
         title = {
             Text(
                 text = stringResource(R.string.updater_title, manifest.version),
@@ -106,7 +107,7 @@ fun UpdateDialog(
             }
         },
         dismissButton = {
-            if (state.downloadStatus == DownloadStatus.IDLE || state.downloadStatus == DownloadStatus.FAILED) {
+            if (state.downloadStatus.dismissible) {
                 TextButton(onClick = onDismiss) {
                     Text(stringResource(R.string.updater_later_action))
                 }
@@ -118,5 +119,6 @@ fun UpdateDialog(
 private fun ErrorKind?.messageRes(): Int = when (this) {
     ErrorKind.CHECK_FAILED -> R.string.updater_error_check
     ErrorKind.HASH_MISMATCH -> R.string.updater_error_hash
+    ErrorKind.SIGNATURE_MISMATCH -> R.string.updater_error_signature
     ErrorKind.DOWNLOAD_FAILED, null -> R.string.updater_error_download
 }
