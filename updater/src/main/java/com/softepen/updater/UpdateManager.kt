@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,7 +73,8 @@ class UpdateManager(
                         )
                     }
                 },
-                onFailure = {
+                onFailure = { error ->
+                    Log.w(TAG, "Update check failed: ${config.manifestUrl}", error)
                     _state.update {
                         it.copy(
                             isChecking = false,
@@ -194,6 +196,10 @@ class UpdateManager(
         !runCatching { matchesSha256(file, expectedSha256) }.getOrDefault(false) -> ErrorKind.HASH_MISMATCH
         !ApkVerifier.matchesInstalledApp(appContext, file) -> ErrorKind.SIGNATURE_MISMATCH
         else -> null
+    }
+
+    private companion object {
+        const val TAG = "AppUpdater"
     }
 
     private data class DownloadInfo(val status: Int, val progress: Float)
